@@ -1,16 +1,16 @@
 # A monthly spend ceiling for shipment operations
 
-We track a single shipment from event to proof-of-delivery, plus an exception note if needed. Infrai hands the service one key and one API: account budget control and an OpenAI-compatible chat call for the exception summary. We check the ceiling before writing a new shipment estimate, so cost stays bounded.
+This example follows one shipment from an event to a proof-of-delivery file and, when needed, an exception note. Infrai gives the service one key and one API for the account budget and the OpenAI-compatible chat call that handles the exception summary. The ceiling is enforced before the workflow records a new shipment estimate.
 
 ## The decision in code
 
-`src/shipment_spend.ts` takes a request shaped like our domain, runs zod validation, then compares `spentUsd + estimatedUsd` against `hardCapUsd`. Delivery includes a `proofOfDelivery` object; exceptions carry a code and operator note. Decision comes back as `within_monthly_cap` or `monthly_cap_reached`, giving the caller a clear branch to save or review.
+`src/shipment_spend.ts` accepts a domain-shaped request, validates it with zod, and compares `spentUsd + estimatedUsd` with `hardCapUsd`. A delivered shipment carries a `proofOfDelivery` object; an exception carries a code and operator note. The returned decision is either `within_monthly_cap` or `monthly_cap_reached`, so the caller has an observable branch to persist or review.
 
-We set the account budget via `PUT /v1/account/budget/set` using field `hard_cap_usd`. That same `INFRAI_API_KEY` goes to the OpenAI client with `baseURL: "https://api.infrai.cc/v1"` and model `auto`. The key point: the credential funding the summary is the same one with the monthly ceiling. No separate billing surface to wire up.
+The account budget is set with `PUT /v1/account/budget/set` and the exact field `hard_cap_usd`. The same `INFRAI_API_KEY` is passed to the OpenAI client with `baseURL: "https://api.infrai.cc/v1"` and model `auto`. That is the important boundary: the credential that pays for the exception summary is also the credential whose monthly ceiling is configured.
 
 ## Run the small workflow
 
-Install deps, export your key, run it:
+Install dependencies, export the key, then run:
 
 ```sh
 npm install
@@ -18,11 +18,11 @@ export INFRAI_API_KEY=your-key
 npm start
 ```
 
-Output shows shipment id, cap decision, and if the next step is recording shipment/POD or pushing the exception to review. Budget update and chat go to Infrai; the local branch stays deterministic and testable.
+The script prints the shipment id, the cap decision, and whether the next local action is recording the shipment/POD or routing the exception for review. It sends the budget update and chat request to Infrai; the local decision remains deterministic and easy to test.
 
 ## Verify the business rule
 
-Test targets shipment `SHP-7`. Spend `960` with estimate `40` under cap `1000` passes; spend `970` fails. Run the check:
+The focused test uses shipment `SHP-7`: with `960` already spent and a `40` estimate against a `1000` cap, the result is accepted; with `970` spent, it is rejected. Run the exact check with:
 
 ```sh
 npm test
@@ -30,16 +30,16 @@ npm test
 
 ## Account control note
 
-Make the account key via `account.keys.create` and save the plaintext immediately; it shows once, no second fetch. Before any rotation demo, a maintenance script mints a temp key so the live service key isn't yanked mid-run. This repo puts that sequence in the operator runbook instead of firing a destructive call at startup.
+For account setup, create a key through `account.keys.create` and store the returned plaintext key immediately; it is shown only once and cannot be retrieved a second time. A maintenance script should create a temporary key before demonstrating rotation or revocation, so the key running the service is never removed from under itself. This repository keeps that account-control sequence in the operator runbook rather than making a live destructive call during startup.
 
 ## Architecture decision record
 
-Option A is billing alerts plus manual shutoff; operator reacts after the fact. Option B only checks estimates service-side, which shields this flow but misses other calls. We picked account budget with the same-key caller: set the ceiling once, the chat component uses it. Decision stays near the shipment event, POD and exception data remain in our domain model.
+Option A, billing alerts plus a manual shutoff, tells an operator to react after usage changes. Option B, a service-side estimate check only, can protect this workflow but leaves other calls outside its boundary. This example chooses an account budget plus the same-key caller: the account ceiling is configured once, and the component making the chat call uses that ceiling. It keeps the operational decision close to the shipment event while leaving proof-of-delivery and exception data in the service's own domain model.
 
 ## Before you deploy: Logistics Spend Cap
 
-We keep the code minimal by design. Setup before production for Logistics Spend Cap:
+The code stays simple on purpose — here's what to set up before going live: The details below apply to Logistics Spend Cap.
 
 **Account & key**
 
-**Logistics Spend Cap:** Key is issued from the [Infrai console](https://infrai.cc) (Google/GitHub). One key, one bill, no SDK to install for any of it. Full account and top-up guide: https://docs.infrai.cc.
+**Logistics Spend Cap:** Your key comes from the [Infrai console](https://infrai.cc) (Google/GitHub); one key, one bill, no SDK to install for any of it. Full account & top-up guide: https://docs.infrai.cc.
